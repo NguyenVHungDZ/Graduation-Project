@@ -1,0 +1,160 @@
+// --- 1. QUẢN LÝ NGƯỜI DÙNG & PHÂN QUYỀN ---
+
+Enum user_role {
+  admin       // Chủ sàn
+  company     // Doanh nghiệp thuê gian hàng
+  customer    // Khách tham quan
+}
+
+Table users {
+  id integer [pk, increment]
+  email varchar [unique, not null]
+  password_hash varchar
+  full_name varchar
+  role user_role [default: 'customer']
+  avatar_url varchar
+  created_at timestamp [default: `now()`]
+  is_active boolean [default: true]
+}
+
+// Thông tin riêng cho Doanh Nghiệp (chỉ dùng khi role = company)
+Table company_profiles {
+  user_id integer [pk] // Khóa chính cũng là FK trỏ về users
+  company_name varchar
+  logo_url varchar
+  website_url varchar
+  description text
+  phone_contact varchar
+  industry varchar // Ngành hàng (VD: Công nghệ, Thực phẩm...)
+  verified boolean [default: false] // Admin duyệt mới được hiện
+}
+
+// --- 2. QUẢN LÝ SỰ KIỆN (EXPO) ---
+
+Enum expo_status {
+  upcoming    // Sắp diễn ra
+  live        // Đang diễn ra
+  ended       // Đã kết thúc
+  archived    // Lưu trữ
+}
+
+Table expos {
+  id integer [pk, increment]
+  title varchar
+  slug varchar [unique] // Để tạo URL đẹp: expovn.com/tech-2025
+  start_time timestamp
+  end_time timestamp
+  banner_url varchar
+  description text
+  status expo_status
+  map_config jsonb // Lưu cấu hình bản đồ tổng thể (3D/2D layout)
+}
+
+// Khu vực trong triển lãm (VD: Sảnh A - Công nghệ, Sảnh B - Thời trang)
+Table halls {
+  id integer [pk, increment]
+  expo_id integer
+  name varchar
+  theme_color varchar
+  floor_plan_image varchar // Ảnh sơ đồ nền của sảnh
+}
+
+// --- 3. GIAN HÀNG & SẢN PHẨM ---
+
+Enum booth_type {
+  standard    // Gian thường (ít chức năng)
+  premium     // Gian vip (có livestream, video background...)
+  sponsor     // Nhà tài trợ (vị trí to đẹp)
+}
+
+Table booths {
+  id integer [pk, increment]
+  expo_id integer
+  hall_id integer
+  company_id integer // Chủ sở hữu gian hàng
+  name varchar // Tên hiển thị tại gian hàng (có thể khác tên cty)
+  type booth_type
+  
+  // Vị trí và Giao diện
+  position_x integer // Tọa độ trên bản đồ sảnh
+  position_y integer
+  assets_config jsonb // Lưu JSON cấu hình: màu sắc, link video intro, banner treo tường ảo...
+  
+  is_open boolean [default: true]
+  created_at timestamp
+}
+
+Table products {
+  id integer [pk, increment]
+  booth_id integer
+  name varchar
+  price decimal
+  description text
+  images jsonb // Mảng chứa nhiều URL ảnh: ["url1", "url2"]
+  buy_link varchar // Link trỏ về website bán hàng gốc hoặc sàn TMĐT
+  is_featured boolean // Sản phẩm nổi bật (để bày lên kệ chính)
+}
+
+// --- 4. TƯƠNG TÁC & ANALYTICS (QUAN TRỌNG CHO EXPO) ---
+
+// Lưu lại ai đã ghé thăm gian hàng nào (để Company export leads)
+Table booth_visits {
+  id integer [pk, increment]
+  booth_id integer
+  visitor_id integer // Customer
+  visited_at timestamp [default: `now()`]
+  duration_seconds integer // Khách ở lại bao lâu
+}
+
+// Chat giữa khách và chủ gian hàng
+Table chat_sessions {
+  id integer [pk, increment]
+  booth_id integer
+  visitor_id integer
+  created_at timestamp
+}
+
+Table chat_messages {
+  id integer [pk, increment]
+  session_id integer
+  sender_id integer // User gửi (có thể là khách hoặc staff công ty)
+  content text
+  sent_at timestamp
+}
+
+// Khách lưu lại gian hàng hoặc sản phẩm yêu thích (Cặp táp ảo)
+Table favorites {
+  id integer [pk, increment]
+  user_id integer
+  type varchar // 'booth' hoặc 'product'
+  target_id integer // ID của booth hoặc product
+  created_at timestamp
+}
+
+// --- 5. LIÊN KẾT (RELATIONSHIPS) ---
+
+// User & Profile
+Ref: users.id - company_profiles.user_id
+
+// Expo Logic
+Ref: expos.id < halls.expo_id
+Ref: expos.id < booths.expo_id
+Ref: halls.id < booths.hall_id
+
+// Booth Ownership
+Ref: company_profiles.user_id < booths.company_id
+
+// Booth Content
+Ref: booths.id < products.booth_id
+
+// Interactions
+Ref: booths.id < booth_visits.booth_id
+Ref: users.id < booth_visits.visitor_id
+
+Ref: booths.id < chat_sessions.booth_id
+Ref: users.id < chat_sessions.visitor_id
+
+Ref: chat_sessions.id < chat_messages.session_id
+Ref: users.id < chat_messages.sender_id
+
+Ref: users.id < favorites.user_id
